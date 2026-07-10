@@ -1,3 +1,5 @@
+const cloud = require('../../utils/cloud.js');
+
 Page({ 
   data: {
     isLoggedIn: false,
@@ -17,31 +19,47 @@ Page({
   
   onLoad() { 
     console.log('=== 租客首页加载 ===');
-    this.loadContractInfo(); 
+    this.checkLoginStatus();
   }, 
   
+  async checkLoginStatus() {
+    // 检查本地是否有 openid
+    const openid = wx.getStorageSync('openid');
+    if (openid) {
+      this.setData({ isLoggedIn: true });
+      this.loadContractInfo();
+    } else {
+      // 尝试静默登录
+      await this.onLogin(true);
+    }
+  },
+
   async loadContractInfo() { 
+    if (!this.data.isLoggedIn) return;
+
     try {
       const openid = wx.getStorageSync('openid'); 
       console.log('OpenID:', openid);
       
-      const res = await wx.cloud.callFunction({ 
-        name: 'getContractInfo', 
-        data: { tenant_openid: openid } 
+      const data = await cloud.call('getContractInfo', { 
+        tenant_openid: openid 
+      }, {
+        loadingTitle: '加载合同信息...'
       }); 
       
-      console.log('云函数返回结果:', res);
+      console.log('云函数返回结果:', data);
       
-      if (res.result.success) { 
-        console.log('设置顾问信息和合同信息:', res.result.data);
+      if (data && data.success) { 
+        console.log('设置顾问信息和合同信息:', data.data);
         this.setData({ 
-          agentName: res.result.data.brokerName, 
-          agentPhone: res.result.data.brokerPhone, 
-          agentAvatar: res.result.data.brokerAvatar || '/images/default-avatar.png',
-          contractInfo: res.result.data
+          agentName: data.data.brokerName || '王经理', 
+          agentPhone: data.data.brokerPhone || '15900001111', 
+          agentAvatar: data.data.brokerAvatar || '',
+          contractInfo: data.data
         }); 
       } else {
-        console.error('获取合同信息失败:', res.result.error);
+        console.error('获取合同信息失败');
+        // 如果获取失败，也保留默认的顾问信息，避免页面空白
       }
     } catch (error) {
       console.error('加载合同信息出错:', error);
@@ -56,26 +74,74 @@ Page({
   onCallAgent() { 
     const phoneNumber = this.data.agentPhone;
     console.log('拨打电话:', phoneNumber);
-    wx.makePhoneCall({ 
-      phoneNumber: phoneNumber,
-      fail: err => console.error('拨打电话失败:', err)
-    }); 
+    if (phoneNumber) {
+      wx.makePhoneCall({ 
+        phoneNumber: phoneNumber,
+        fail: err => console.error('拨打电话失败:', err)
+      }); 
+    } else {
+      wx.showToast({
+        title: '暂无顾问电话',
+        icon: 'none'
+      });
+    }
   }, 
   
   onContactWechat() {
     console.log('点击微信联系');
-    wx.showToast({
-      title: '微信联系功能开发中',
-      icon: 'none'
+    wx.showModal({
+      title: '微信联系顾问',
+      content: '微信：15900001111',
+      showCancel: true,
+      confirmText: '复制微信',
+      cancelText: '关闭',
+      success: (res) => {
+        if (res.confirm) {
+          // 复制微信号
+          wx.setClipboardData({
+            data: '15900001111',
+            success: () => {
+              wx.showToast({
+                title: '微信号已复制',
+                icon: 'success',
+                duration: 2000
+              });
+            },
+            fail: (err) => {
+              console.error('复制失败:', err);
+              wx.showToast({
+                title: '复制失败',
+                icon: 'none'
+              });
+            }
+          });
+        }
+      }
     });
   },
   
   onAdClick() { 
-    wx.showModal({ 
-      title: '广告位', 
-      content: '该功能即将上线，敬请期待', 
-      showCancel: false 
-    }); 
+    console.log('点击广告位');
+    
+    // 显示广告详情
+    wx.showModal({
+      title: '优惠活动',
+      content: '🎉 本月租房特惠：\n\n1. 签约1年以上免1个月房租\n2. 新客首单立减500元\n3. 老客推荐新客各得300元红包\n\n活动时间：2026.02.01-2026.02.29\n\n详情咨询：15900001111',
+      showCancel: true,
+      confirmText: '立即咨询',
+      cancelText: '稍后了解',
+      success: (res) => {
+        if (res.confirm) {
+          // 拨打电话咨询
+          wx.makePhoneCall({
+            phoneNumber: '15900001111',
+            fail: () => {
+              wx.showToast({ title: '拨打电话失败', icon: 'none' });
+            }
+          });
+        }
+      }
+    });
   }, 
   
   onCallManager() { 
@@ -84,44 +150,74 @@ Page({
     }); 
   },
   
-  async onLogin() {
+  async onLogin(silent = false) {
     try {
-      wx.showLoading({ title: '登录中...' });
-      
-      const loginRes = await wx.cloud.callFunction({
-        name: 'login',
-        data: {}
+      const loginRes = await cloud.call('login', {}, {
+        loadingTitle: silent ? null : '登录中...',
+        showError: !silent
       });
       
       console.log('登录返回完整结果:', loginRes);
-      const openid = loginRes.result.openid || loginRes.result.data?.openid;
+      const openid = loginRes.openid || loginRes.data?.openid;
       
       if (!openid) {
         throw new Error('获取OpenID失败');
       }
       
-      console.log('解析到的OpenID:', openid);
-      
       wx.setStorageSync('openid', openid);
-      wx.setStorageSync('userRole', 'tenant');
-      
       this.setData({ isLoggedIn: true });
-      await this.loadContractInfo();
       
-      wx.hideLoading();
-      wx.showToast({
-        title: '登录成功',
-        icon: 'success'
-      });
+      if (!silent) {
+        wx.showToast({ title: '登录成功', icon: 'success' });
+      }
+      
+      this.loadContractInfo();
       
     } catch (err) {
-      wx.hideLoading();
       console.error('登录失败:', err);
-      wx.showModal({
-        title: '登录失败',
-        content: err.message || '请稍后重试',
-        showCancel: false
-      });
+      if (!silent) {
+        wx.showToast({
+          title: '登录失败',
+          icon: 'none'
+        });
+      }
     }
+  },
+
+  onRenew() {
+    if (!this.data.contractInfo || !this.data.contractInfo.contractId) {
+      wx.showToast({
+        title: '合同信息不完整',
+        icon: 'none'
+      });
+      return;
+    }
+
+    wx.showModal({
+      title: '确认续租',
+      content: '是否申请续租当前房源？',
+      success: async (res) => {
+        if (res.confirm) {
+          try {
+            const result = await cloud.call('submitRenewal', {
+              contractId: this.data.contractInfo.contractId
+            }, {
+              loadingTitle: '提交中...'
+            });
+
+            if (result && (result.code === 0 || result.success)) {
+              wx.showToast({
+                title: '申请已提交',
+                icon: 'success'
+              });
+            } else {
+              throw new Error(result.message || '提交失败');
+            }
+          } catch (err) {
+            console.error('续租申请失败:', err);
+          }
+        }
+      }
+    });
   }
 });

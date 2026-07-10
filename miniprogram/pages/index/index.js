@@ -1,10 +1,8 @@
 const app = getApp();
 const { RoleManager } = require('../../utils/roleManager.js');
-// 初始化云数据库
 const db = wx.cloud.database();
 const _ = db.command;
 
-// 1. B端：主播工具
 const ANCHOR_TOOLS = [
   { name: '星火日签', icon: '📅', action: 'openMarketing' },
   { name: '直播脚本', icon: '📜', action: 'openScript' },
@@ -16,7 +14,6 @@ const ANCHOR_TOOLS = [
   { name: '邀请入队', icon: '🤝', action: 'inviteMember' }
 ];
 
-// 2. B端：经纪人工具（二手房经纪人）
 const BROKER_TRADING_TOOLS = [
   { name: '星火日签', icon: '📅', action: 'openMarketing' },
   { name: '房贷计算', icon: '🧮', action: 'openCalc' },
@@ -28,7 +25,6 @@ const BROKER_TRADING_TOOLS = [
   { name: '邀请入队', icon: '🤝', action: 'inviteMember' }
 ];
 
-// 2.1 B端：经纪人工具（新房经纪人）
 const BROKER_NEW_HOUSE_TOOLS = [
   { name: '星火日签', icon: '📅', action: 'openMarketing' },
   { name: '房贷计算', icon: '🧮', action: 'openCalc' },
@@ -40,7 +36,6 @@ const BROKER_NEW_HOUSE_TOOLS = [
   { name: '邀请入队', icon: '🤝', action: 'inviteMember' }
 ];
 
-// 2.2 B端：经纪人工具（租赁经纪人）
 const BROKER_RENTAL_TOOLS = [
   { name: '合同管理', icon: '📄', action: 'rental_contracts' },
   { name: '提交录入', icon: '📝', action: 'rental_submit' },
@@ -51,7 +46,6 @@ const BROKER_RENTAL_TOOLS = [
   { name: '邀请入队', icon: '🤝', action: 'inviteMember' }
 ];
 
-// 3. B端：学员/访客工具
 const STUDENT_TOOLS = [
   { name: '爆款文案', icon: '📜', action: 'goToArt' },
   { name: '实战课程', icon: '🎥', action: 'goToCourse' },
@@ -61,7 +55,6 @@ const STUDENT_TOOLS = [
 
 Page({
   data: {
-    // 角色状态
     userRole: 'visitor',
     isVisitor: true,
     isStudent: false,
@@ -70,10 +63,8 @@ Page({
     isCustomer: false,
     isTenant: false,
     
-    // 预览模式
     isPreviewMode: false,
 
-    // C端逻辑字段
     referrerId: '',
     referrerRole: '',
     referrerName: '',
@@ -86,16 +77,15 @@ Page({
     
     leads: 0, videoCount: 0, liveCount: 0,
     showings: 0, callbacks: 0,
-    rentalContracts: 0, // 今日签约普租单量
-    houseCollection: 0, // 今日收房
-    houseRental: 0, // 今日出房
-    rentalShowings: 0, // 今日带看量
+    rentalContracts: 0,
+    houseCollection: 0,
+    houseRental: 0,
+    rentalShowings: 0,
 
-    reports: [], // 从云数据库读取
+    reports: [],
 
     bSideTools: [], 
 
-    // C端资料宫格
     customerGrid: [
       { name: '区域解读', icon: '🗺️', type: 'free' },
       { name: '新房优惠', icon: '🧧', type: 'lock' },
@@ -122,7 +112,6 @@ Page({
   onLoad(options) {
     if (options.referrerId) {
       console.log('检测到分享参数:', options);
-      // 强制标记为客户
       wx.setStorageSync('user_role', 'customer');
       
       this.setData({
@@ -132,16 +121,13 @@ Page({
         referrerRole: options.referrerRole,
         referrerName: options.referrerName || '专属顾问'
       });
-      // 🚩 关键：客户一进来，立刻隐藏底部导航栏！
       wx.hideTabBar();
     } else {
-      // 非客户角色，确保更新工具列表
       this.updateIdentity();
     }
   },
 
   onShow() {
-    // 如果当前角色是租户，重定向到租户首页
     const currentRole = RoleManager.getCurrentRole();
     if (currentRole === 'tenant') {
       wx.redirectTo({
@@ -150,45 +136,40 @@ Page({
           console.error('重定向到租户首页失败:', err);
         }
       });
-      return; // 阻止后续代码执行
+      return;
     }
     
     this.updateIdentity();
-    this.getReports(); // 页面显示时获取战报数据
+    this.getReports();
   },
 
   onPullDownRefresh() {
     this.updateIdentity();
-    this.getReports(); // 下拉刷新时重新获取战报
+    this.getReports();
     setTimeout(() => { wx.stopPullDownRefresh(); }, 500);
   },
 
-  // 从云数据库获取战报数据
   getReports() {
-    // 设置默认数据，确保页面能正常显示
     const defaultReports = [
       "恭喜王金牌刚刚成交一套河西学区房",
       "大区军火库新增《2026购房避坑指南》",
       "昨日全员获客突破 2000 组"
     ];
     
-    // 先设置默认数据，避免黑屏
     this.setData({ reports: defaultReports });
     
-    // 使用Promise.race实现超时处理
     const timeoutPromise = new Promise((_, reject) => {
       setTimeout(() => reject(new Error('请求超时')), 5000);
     });
     
     const dbPromise = db.collection('reports')
-      .orderBy('createdAt', 'desc') // 按创建时间倒序
-      .limit(10) // 最多获取10条
+      .orderBy('createdAt', 'desc')
+      .limit(10)
       .get();
     
     Promise.race([dbPromise, timeoutPromise])
       .then(res => {
         if (res.data && res.data.length > 0) {
-          // 提取战报内容
           const reportContents = res.data.map(item => item.content);
           this.setData({
             reports: reportContents
@@ -197,20 +178,23 @@ Page({
       })
       .catch(err => {
         console.error('获取战报失败:', err);
-        // 失败时保持默认数据
       });
   },
 
   updateIdentity() {
     let roleCode = RoleManager.getCurrentRole() || 'visitor';
     
-    // 确保角色代码有效
+    console.log('[updateIdentity] 原始角色代码:', roleCode);
+    
     const validRoles = ['visitor', 'student', 'anchor', 'broker', 'customer', 'tenant', 'admin'];
     if (!validRoles.includes(roleCode)) {
+      console.log('[updateIdentity] 角色代码无效，重置为visitor:', roleCode);
       roleCode = 'visitor';
       wx.setStorageSync('userRole', 'visitor');
       wx.setStorageSync('currentRole', 'visitor');
     }
+    
+    console.log('[updateIdentity] 处理后角色代码:', roleCode);
     
     const isBroker = roleCode === 'broker';
     const isAnchor = roleCode === 'anchor' || roleCode === 'admin';
@@ -219,24 +203,22 @@ Page({
     const isCustomer = roleCode === 'customer';
     const isTenant = roleCode === 'tenant';
     
-    // 获取用户业务类型
     const profile = app.globalData.userProfile;
     const businessType = profile?.business_type || wx.getStorageSync('businessType');
 
     let tools = [];
     if (isBroker && businessType === 'rental') {
-      tools = BROKER_RENTAL_TOOLS;  // 租赁经纪人：6个工具
+      tools = BROKER_RENTAL_TOOLS;
     } else if (isBroker && businessType === 'trading') {
-      tools = BROKER_TRADING_TOOLS;  // 二手房经纪人：8个工具
+      tools = BROKER_TRADING_TOOLS;
     } else if (isBroker && businessType === 'new_house') {
-      tools = BROKER_NEW_HOUSE_TOOLS;  // 新房经纪人：8个工具
+      tools = BROKER_NEW_HOUSE_TOOLS;
     } else if (isAnchor) {
       tools = ANCHOR_TOOLS;
     } else if (isStudent || isVisitor) {
       tools = STUDENT_TOOLS;
     }
 
-    // 获取用户业务类型
     const isRentalBroker = isBroker && businessType === 'rental';
     const isTradingBroker = isBroker && businessType === 'trading';
     const isNewHouseBroker = isBroker && businessType === 'new_house';
@@ -258,12 +240,9 @@ Page({
       isNewHouseBroker: isNewHouseBroker
     });
 
-    // 🚩🚩 核心逻辑：动态控制 TabBar 显示/隐藏 🚩🚩
     if (isCustomer || isTenant) {
-      // 如果是客户或租客，把底部导航栏藏起来！
       wx.hideTabBar({ animation: false });
     } else {
-      // 如果是内部人员，把底部导航栏显示出来！
       wx.showTabBar({ animation: false });
     }
   },
@@ -278,8 +257,6 @@ Page({
     
     if (action === 'openResource') {
       this.setData({ isPreviewMode: true });
-      // 预览模式下，为了模拟真实效果，也可以选择隐藏 TabBar (可选)
-      // wx.hideTabBar(); 
       wx.showToast({ title: '已切换至客户视角', icon: 'none' });
       return;
     }
@@ -298,7 +275,6 @@ Page({
       wx.navigateTo({ 
         url: '/pages/collections/collections',
         success: (res) => {
-          // 跳转到待拍摄标签页
           setTimeout(() => {
             wx.navigateTo({ url: '/pages/collections/collections?tab=shooting' });
           }, 100);
@@ -312,7 +288,6 @@ Page({
     if (action === 'goToRank') return wx.navigateTo({ url: '/pages/rank/rank' });
     if (action === 'goToAgent') return wx.switchTab({ url: '/pages/profile/profile' });
     
-    // 租赁经纪人工具路由
     if (action === 'rental_contracts') return wx.navigateTo({ url: '/pages/broker-rental/contracts' });
     if (action === 'rental_submit') return wx.navigateTo({ url: '/pages/broker-rental/submit' });
     if (action === 'rental_verify') return wx.navigateTo({ url: '/pages/broker-rental/verify' });
@@ -323,10 +298,8 @@ Page({
     wx.showToast({ title: '功能开发中', icon: 'none' });
   },
 
-  // 退出预览
   exitPreview() {
     this.setData({ isPreviewMode: false });
-    // 退出预览时，确保 TabBar 回来
     wx.showTabBar();
   },
 
@@ -345,9 +318,7 @@ Page({
     }
   },
 
-  // 🚩 C端文章点击：封堵跳转
   onArticleTap(e) {
-    // 如果是客户，不能让他跳走，因为一跳走 TabBar 可能会露出来，或者看到不该看的东西
     if (this.data.isCustomer) {
       if (this.data.isUnlocked) {
         wx.showModal({
@@ -360,13 +331,11 @@ Page({
            }
         });
       } else {
-        // 没解锁就弹授权
         this.setData({ showAuthModal: true });
       }
       return;
     }
 
-    // 内部人员随便看
     wx.switchTab({ url: '/pages/art/art' });
   },
 
@@ -391,12 +360,10 @@ Page({
   closeAuth() { this.setData({ showAuthModal: false }); },
   onCallAgent() { wx.makePhoneCall({ phoneNumber: '13800138000' }); },
   
-  // 处理手机号授权事件
   onGetPhoneNumber(e) {
     if (e.detail.errMsg === 'getPhoneNumber:ok') {
       wx.showLoading({ title: '授权中...' });
       
-      // 调用云函数处理手机号授权
       wx.cloud.callFunction({
         name: 'login',
         data: {
@@ -434,7 +401,6 @@ Page({
   onFinalSubmit(e) {
     const formData = e.detail.value;
     
-    // 更新数据
     this.setData({
       showSubmitModal: false,
       leads: parseInt(formData.leads) || 0,
